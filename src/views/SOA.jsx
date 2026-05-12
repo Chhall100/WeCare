@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef } from 'react';
 import {
   Search, X, Check, Upload, FileText, AlertCircle, Printer,
-  Clock, Receipt, Wallet, Activity, Stethoscope
+  Clock, Receipt, Wallet, Activity, Stethoscope, Eye
 } from 'lucide-react';
 import TopBar from '../components/TopBar.jsx';
 import Modal from '../components/shared/Modal.jsx';
@@ -21,6 +21,7 @@ const SOAView = ({ soas, setSoas, loas, members, user, onMenuToggle }) => {
   const [confirmReject, setConfirmReject] = useState(null);
   const [saving, setSaving] = useState(false);
   const [printSoa, setPrintSoa] = useState(null);
+  const [viewSoa, setViewSoa] = useState(null);
 
   const toast = useToast();
   const isCoordinator = user.role === 'coordinator';
@@ -89,10 +90,10 @@ const SOAView = ({ soas, setSoas, loas, members, user, onMenuToggle }) => {
       if (doc.data) {
         const a = document.createElement('a');
         a.href = doc.data;
-        a.download = doc.name || 'SOA_document';
+        a.download = doc.fileName || doc.name || 'SOA_document';
         a.click();
-      } else if (doc.name) {
-        toast(`Document on file: ${doc.name}`, 'warning');
+      } else if (doc.fileName || doc.name) {
+        toast(`Document on file: ${doc.fileName || doc.name}`, 'warning');
       }
     } else {
       toast(`${soa.documents.length} documents attached. Download individual files from the document list.`, 'info');
@@ -228,9 +229,16 @@ const SOAView = ({ soas, setSoas, loas, members, user, onMenuToggle }) => {
                       <td className="px-2 md:px-3 py-2 md:py-3">
                         <div className="flex items-center gap-0.5 md:gap-1">
                           <button
+                            onClick={() => setViewSoa(s)}
+                            className="w-6 md:w-7 h-6 md:h-7 rounded-lg hover:bg-purple-50 text-purple-700 flex items-center justify-center flex-shrink-0"
+                            title="View charge details"
+                          >
+                            <Eye className="w-3 md:w-3.5 h-3 md:h-3.5" />
+                          </button>
+                          <button
                             onClick={() => handleViewDocument(s)}
                             className="w-6 md:w-7 h-6 md:h-7 rounded-lg hover:bg-emerald-50 text-emerald-700 flex items-center justify-center flex-shrink-0"
-                            title={s.document ? `Download: ${s.document}` : 'No document'}
+                            title={s.documents?.length ? `${s.documents.length} document(s)` : 'No document'}
                           >
                             <FileText className="w-3 md:w-3.5 h-3 md:h-3.5" />
                           </button>
@@ -277,28 +285,171 @@ const SOAView = ({ soas, setSoas, loas, members, user, onMenuToggle }) => {
           onClose={() => setConfirmReject(null)}
         />
       )}
+      {viewSoa && (
+        <SOADetailModal soa={viewSoa} members={members} loas={loas} onClose={() => setViewSoa(null)} />
+      )}
       {printSoa && (
         <SOAPrintView soa={printSoa} members={members} loas={loas} onClose={() => setPrintSoa(null)} />
       )}
       {showModal && isCoordinator && (
-        <SOAFormModal loas={allAvailableLOAs} members={members} user={user} onSave={handleSave} onClose={() => setShowModal(false)} saving={saving} />
+        <SOAFormModal loas={allAvailableLOAs} members={members} onSave={handleSave} onClose={() => setShowModal(false)} saving={saving} />
       )}
     </>
   );
 };
 
+// ============ SOA DETAIL MODAL ============
+const SOADetailModal = ({ soa, members, loas, onClose }) => {
+  const member = members.find(m => m.id === soa.memberId);
+  const loa = loas.find(l => l.id === soa.loaId);
+  const hasLineItems = soa.lineItems && soa.lineItems.length > 0;
+
+  const fmt = (n) => (Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const breakdown = [
+    { label: 'Laboratory', value: soa.laboratory },
+    { label: 'Diagnostic Imaging', value: soa.xray },
+    { label: 'Drugs & Medicines', value: soa.medicines },
+    { label: 'Professional Fee', value: soa.professionalFee },
+    { label: 'Others / Supplies / Misc', value: soa.others },
+  ].filter(r => (r.value || 0) > 0);
+
+  return (
+    <Modal title="Charge Details" onClose={onClose} size="md">
+      {/* Header info */}
+      <div className="grid grid-cols-2 gap-3 mb-5 text-sm">
+        <div>
+          <div className="text-[10px] uppercase tracking-wider text-gray-500 font-bold mb-0.5">Member</div>
+          <div className="font-semibold text-gray-900">{member?.name || '—'}</div>
+        </div>
+        <div>
+          <div className="text-[10px] uppercase tracking-wider text-gray-500 font-bold mb-0.5">LOA #</div>
+          <div className="font-mono font-semibold text-emerald-800">{loa?.serialNo || soa.loaId}</div>
+        </div>
+        <div>
+          <div className="text-[10px] uppercase tracking-wider text-gray-500 font-bold mb-0.5">Date Uploaded</div>
+          <div className="text-gray-700">{soa.dateUploaded || '—'}</div>
+        </div>
+        <div>
+          <div className="text-[10px] uppercase tracking-wider text-gray-500 font-bold mb-0.5">Status</div>
+          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+            soa.status === 'Reviewed' ? 'bg-emerald-100 text-emerald-800' :
+            soa.status === 'Rejected' ? 'bg-red-100 text-red-800' :
+            'bg-yellow-100 text-yellow-900'
+          }`}>{soa.status || 'Pending'}</span>
+        </div>
+        {loa?.approvedAmount > 0 && (
+          <div className="col-span-2">
+            <div className="text-[10px] uppercase tracking-wider text-gray-500 font-bold mb-0.5">LOA Approved Amount</div>
+            <div className="font-semibold text-gray-700">₱{fmt(loa.approvedAmount)}</div>
+          </div>
+        )}
+      </div>
+
+      {/* Itemized line items */}
+      {hasLineItems ? (
+        <div className="mb-5">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-2">Itemized Charges</div>
+          <div className="border border-gray-200 rounded-xl overflow-hidden">
+            <table className="w-full text-xs">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="text-left px-3 py-2 font-bold text-gray-700">Particulars</th>
+                  <th className="text-center px-2 py-2 font-bold text-gray-700 w-10">Qty</th>
+                  <th className="text-right px-2 py-2 font-bold text-gray-700 w-24">Price</th>
+                  <th className="text-right px-2 py-2 font-bold text-gray-700 w-20">Disc</th>
+                  <th className="text-right px-3 py-2 font-bold text-gray-700 w-24">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {soa.lineItems.map((item, idx) => {
+                  const disc = Number(item.discount) || 0;
+                  const amt = Math.max(0, (Number(item.qty) || 0) * (Number(item.unitPrice) || 0) - disc);
+                  const label = item.category === 'Professional Fee' && item.doctor
+                    ? `${item.description} — Dr. ${item.doctor}`
+                    : item.description;
+                  return (
+                    <tr key={idx} className="hover:bg-gray-50">
+                      <td className="px-3 py-2">
+                        <div className="text-[9px] text-gray-400 uppercase font-semibold">{item.category}</div>
+                        <div className="text-gray-900">{label}</div>
+                      </td>
+                      <td className="px-2 py-2 text-center text-gray-700">{item.qty}</td>
+                      <td className="px-2 py-2 text-right text-gray-700">₱{fmt(item.unitPrice)}</td>
+                      <td className="px-2 py-2 text-right text-orange-600">{disc > 0 ? `₱${fmt(disc)}` : '—'}</td>
+                      <td className="px-3 py-2 text-right font-semibold text-emerald-900">₱{fmt(amt)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        breakdown.length > 0 && (
+          <div className="mb-5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-2">Expense Breakdown</div>
+            <div className="border border-gray-200 rounded-xl overflow-hidden">
+              <table className="w-full text-xs">
+                <tbody className="divide-y divide-gray-100">
+                  {breakdown.map(r => (
+                    <tr key={r.label} className="hover:bg-gray-50">
+                      <td className="px-3 py-2 text-gray-700">{r.label}</td>
+                      <td className="px-3 py-2 text-right font-semibold text-emerald-900">₱{fmt(r.value)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )
+      )}
+
+      {/* Total */}
+      <div className="bg-emerald-800 text-white rounded-xl px-4 py-3 flex items-center justify-between">
+        <span className="text-xs font-bold uppercase tracking-wider text-white/70">Total Amount</span>
+        <span className="text-xl font-bold">₱{fmt(soa.total)}</span>
+      </div>
+
+      {soa.remarks && (
+        <div className="mt-4">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Remarks</div>
+          <p className="text-xs text-gray-700 bg-gray-50 rounded-lg p-3 border border-gray-200">{soa.remarks}</p>
+        </div>
+      )}
+
+      <div className="mt-4 flex gap-3">
+        <button onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-gray-200 text-gray-700 font-semibold text-sm hover:bg-gray-50">Close</button>
+      </div>
+    </Modal>
+  );
+};
+
 // ============ SOA FORM MODAL (COORDINATOR ONLY) ============
-const SOAFormModal = ({ loas, members, user, onSave, onClose, saving }) => {
+const SOA_CATEGORIES = [
+  'Laboratory',
+  'Diagnostic Imaging',
+  'Drugs & Medicines',
+  'Professional Fee',
+  'Room & Board',
+  'Supplies',
+  'Emergency Room',
+  'Miscellaneous',
+];
+
+const SOAFormModal = ({ loas, members, onSave, onClose, saving }) => {
   const [form, setForm] = useState({
     loaId: '', memberId: '', dateUploaded: new Date().toISOString().slice(0,10),
-    laboratory: 0, xray: 0, medicines: 0, professionalFee: 0, others: 0, total: 0, documents: [],
-    fileDescriptions: [], incompleteItems: [], lineItems: [], remarks: ''
+    documents: [], fileDescriptions: [], incompleteItems: [], lineItems: [], remarks: ''
   });
   const [error, setError] = useState('');
 
   const fileRef = useRef(null);
 
-  const total = Number(form.laboratory||0) + Number(form.xray||0) + Number(form.medicines||0) + Number(form.professionalFee||0) + Number(form.others||0);
+  const total = form.lineItems.reduce(
+    (s, i) => s + Math.max(0, (Number(i.qty) || 0) * (Number(i.unitPrice) || 0) - (Number(i.discount) || 0)),
+    0
+  );
   const selectedLoa = loas.find(l => l.id === form.loaId);
   const liveOverBudget = selectedLoa && total > selectedLoa.approvedAmount;
 
@@ -369,7 +520,7 @@ const SOAFormModal = ({ loas, members, user, onSave, onClose, saving }) => {
   const addLineItem = () => {
     setForm(prev => ({
       ...prev,
-      lineItems: [...prev.lineItems, { description: '', qty: 1, unitPrice: 0 }]
+      lineItems: [...prev.lineItems, { category: 'Laboratory', description: '', doctor: '', qty: 1, unitPrice: 0, discount: 0 }]
     }));
   };
 
@@ -391,16 +542,12 @@ const SOAFormModal = ({ loas, members, user, onSave, onClose, saving }) => {
     }));
   };
 
-  const lineItemsTotal = form.lineItems.reduce(
-    (sum, item) => sum + (Number(item.qty) || 0) * (Number(item.unitPrice) || 0),
-    0
-  );
-
   const handleSubmit = () => {
     setError('');
-    if (!form.loaId || !form.memberId) { setError('Please link to an LOA'); return; }
-    if (total === 0) { setError('Please encode at least one expense'); return; }
-    if (form.documents.length === 0) { setError('Please upload at least one SOA document'); return; }
+    if (!form.loaId || !form.memberId) { setError('Please link to an LOA.'); return; }
+    if (form.lineItems.length === 0) { setError('Please add at least one line item from the charge slip.'); return; }
+    if (form.lineItems.some(i => !i.description?.trim())) { setError('All line items must have a description.'); return; }
+    if (form.documents.length === 0) { setError('Please upload at least one SOA document.'); return; }
 
     const loa = loas.find(l => l.id === form.loaId);
     if (loa && total > loa.approvedAmount) {
@@ -408,18 +555,8 @@ const SOAFormModal = ({ loas, members, user, onSave, onClose, saving }) => {
       return;
     }
 
-    onSave({ 
-      ...form, 
-      total, 
-      laboratory: Number(form.laboratory||0), 
-      xray: Number(form.xray||0), 
-      medicines: Number(form.medicines||0), 
-      professionalFee: Number(form.professionalFee||0),
-      others: Number(form.others||0) 
-    });
+    onSave({ ...form, total });
   };
-
-  const availableLoas = loas;
 
   return (
     <Modal title="Upload Statement of Account" onClose={onClose} size="md">
@@ -430,7 +567,7 @@ const SOAFormModal = ({ loas, members, user, onSave, onClose, saving }) => {
         </div>
 
         <Field label="Linked LOA" required select placeholder="Select LOA..." value={form.loaId}
-          options={availableLoas.map(l => {
+          options={loas.map(l => {
             const m = members.find(x => x.id === l.memberId);
             return { value: l.id, label: `#${l.serialNo} — ${m?.name} — ₱${(l.approvedAmount || 0).toLocaleString()}` };
           })}
@@ -479,17 +616,6 @@ const SOAFormModal = ({ loas, members, user, onSave, onClose, saving }) => {
           )}
         </div>
 
-        <div>
-          <div className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Expenses Breakdown</div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Laboratory (₱)" type="number" value={form.laboratory} onChange={v => setForm({...form, laboratory: v})} />
-            <Field label="X-ray / Imaging (₱)" type="number" value={form.xray} onChange={v => setForm({...form, xray: v})} />
-            <Field label="Medicines (₱)" type="number" value={form.medicines} onChange={v => setForm({...form, medicines: v})} />
-            <Field label="Professional Fee - Doctor (₱)" type="number" value={form.professionalFee} onChange={v => setForm({...form, professionalFee: v})} />
-            <Field label="Others (₱)" type="number" value={form.others} onChange={v => setForm({...form, others: v})} />
-          </div>
-        </div>
-
         {/* Line Items — itemized charge slip entries */}
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
           <div className="flex items-center justify-between mb-3">
@@ -507,35 +633,56 @@ const SOAFormModal = ({ loas, members, user, onSave, onClose, saving }) => {
           </div>
 
           {form.lineItems.length === 0 ? (
-            <p className="text-xs text-emerald-700 italic">No line items yet — click "+ Add Item" to start itemizing the charge slip.</p>
+            <p className="text-xs text-emerald-700 italic">No items yet — click "+ Add Item" to start entering charges from the charge slip.</p>
           ) : (
             <div className="space-y-2">
               <div className="hidden md:grid grid-cols-12 gap-2 px-2 text-[10px] font-bold text-emerald-900 uppercase tracking-wider">
-                <div className="col-span-5">Description</div>
-                <div className="col-span-2 text-center">Qty</div>
-                <div className="col-span-2 text-right">Unit Price (₱)</div>
-                <div className="col-span-2 text-right">Amount (₱)</div>
+                <div className="col-span-2">Category</div>
+                <div className="col-span-4">Particulars</div>
+                <div className="col-span-1 text-center">Qty</div>
+                <div className="col-span-2 text-right">Unit Price</div>
+                <div className="col-span-1 text-right">Disc (₱)</div>
+                <div className="col-span-1 text-right">Amount</div>
                 <div className="col-span-1"></div>
               </div>
               {form.lineItems.map((item, idx) => {
-                const amount = (Number(item.qty) || 0) * (Number(item.unitPrice) || 0);
+                const isProfFee = item.category === 'Professional Fee';
+                const amount = Math.max(0, (Number(item.qty) || 0) * (Number(item.unitPrice) || 0) - (Number(item.discount) || 0));
                 return (
                   <div key={idx} className="bg-white rounded-lg p-2 border border-emerald-200 grid grid-cols-12 gap-2 items-center">
-                    <input
-                      type="text"
-                      placeholder="e.g., CBC, Paracetamol 500mg, Chest X-ray"
-                      value={item.description || ''}
-                      onChange={(e) => updateLineItem(idx, 'description', e.target.value)}
-                      className="col-span-12 md:col-span-5 text-xs px-2 py-1.5 rounded border border-gray-200 focus:outline-none focus:border-emerald-600"
-                    />
+                    <select
+                      value={item.category || 'Laboratory'}
+                      onChange={(e) => updateLineItem(idx, 'category', e.target.value)}
+                      className="col-span-12 md:col-span-2 text-xs px-2 py-1.5 rounded border border-gray-200 focus:outline-none focus:border-emerald-600 bg-white"
+                    >
+                      {SOA_CATEGORIES.map(c => <option key={c}>{c}</option>)}
+                    </select>
+                    <div className="col-span-12 md:col-span-4 flex flex-col gap-1">
+                      <input
+                        type="text"
+                        placeholder="e.g., CBC WITH APC, Paracetamol 500mg, Chest PA"
+                        value={item.description || ''}
+                        onChange={(e) => updateLineItem(idx, 'description', e.target.value)}
+                        className="w-full text-xs px-2 py-1.5 rounded border border-gray-200 focus:outline-none focus:border-emerald-600"
+                      />
+                      {isProfFee && (
+                        <input
+                          type="text"
+                          placeholder="Doctor / Physician name"
+                          value={item.doctor || ''}
+                          onChange={(e) => updateLineItem(idx, 'doctor', e.target.value)}
+                          className="w-full text-xs px-2 py-1.5 rounded border border-blue-200 bg-blue-50 focus:outline-none focus:border-blue-500"
+                        />
+                      )}
+                    </div>
                     <input
                       type="number"
                       min="0"
                       step="1"
-                      placeholder="Qty"
+                      placeholder="1"
                       value={item.qty}
                       onChange={(e) => updateLineItem(idx, 'qty', e.target.value)}
-                      className="col-span-4 md:col-span-2 text-xs px-2 py-1.5 rounded border border-gray-200 focus:outline-none focus:border-emerald-600 text-center"
+                      className="col-span-3 md:col-span-1 text-xs px-2 py-1.5 rounded border border-gray-200 focus:outline-none focus:border-emerald-600 text-center"
                     />
                     <input
                       type="number"
@@ -544,9 +691,18 @@ const SOAFormModal = ({ loas, members, user, onSave, onClose, saving }) => {
                       placeholder="0.00"
                       value={item.unitPrice}
                       onChange={(e) => updateLineItem(idx, 'unitPrice', e.target.value)}
-                      className="col-span-4 md:col-span-2 text-xs px-2 py-1.5 rounded border border-gray-200 focus:outline-none focus:border-emerald-600 text-right"
+                      className="col-span-3 md:col-span-2 text-xs px-2 py-1.5 rounded border border-gray-200 focus:outline-none focus:border-emerald-600 text-right"
                     />
-                    <div className="col-span-3 md:col-span-2 text-xs text-right font-semibold text-emerald-900 px-2 py-1.5">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="0.00"
+                      value={item.discount}
+                      onChange={(e) => updateLineItem(idx, 'discount', e.target.value)}
+                      className="col-span-3 md:col-span-1 text-xs px-2 py-1.5 rounded border border-orange-200 bg-orange-50 focus:outline-none focus:border-orange-400 text-right"
+                    />
+                    <div className="col-span-2 md:col-span-1 text-xs text-right font-semibold text-emerald-900 px-1 py-1.5">
                       ₱{amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </div>
                     <button
@@ -562,9 +718,9 @@ const SOAFormModal = ({ loas, members, user, onSave, onClose, saving }) => {
               })}
               <div className="flex justify-end pt-2 border-t border-emerald-200">
                 <div className="text-xs text-emerald-800">
-                  Line items subtotal:
+                  Total:
                   <span className="ml-2 font-bold text-emerald-900">
-                    ₱{lineItemsTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    ₱{total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
               </div>
@@ -746,20 +902,29 @@ const SOAPrintView = ({ soa, members, loas, onClose }) => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b-2 border-gray-800">
-                      <th className="text-left py-2 font-bold">Description</th>
-                      <th className="text-center py-2 font-bold w-16">Qty</th>
-                      <th className="text-right py-2 font-bold w-32">Unit Price</th>
-                      <th className="text-right py-2 font-bold w-32">Amount</th>
+                      <th className="text-left py-2 font-bold">Particulars</th>
+                      <th className="text-center py-2 font-bold w-12">Qty</th>
+                      <th className="text-right py-2 font-bold w-28">Unit Price</th>
+                      <th className="text-right py-2 font-bold w-24">Disc</th>
+                      <th className="text-right py-2 font-bold w-28">Amount</th>
                     </tr>
                   </thead>
                   <tbody>
                     {soa.lineItems.map((item, idx) => {
-                      const amt = (Number(item.qty) || 0) * (Number(item.unitPrice) || 0);
+                      const disc = Number(item.discount) || 0;
+                      const amt = Math.max(0, (Number(item.qty) || 0) * (Number(item.unitPrice) || 0) - disc);
+                      const label = item.category === 'Professional Fee' && item.doctor
+                        ? `${item.description} — Dr. ${item.doctor}`
+                        : item.description;
                       return (
                         <tr key={idx} className="border-b border-gray-300">
-                          <td className="py-2">{item.description}</td>
+                          <td className="py-2">
+                            <span className="text-[10px] text-gray-500 uppercase mr-1">[{item.category}]</span>
+                            {label}
+                          </td>
                           <td className="py-2 text-center">{item.qty}</td>
                           <td className="py-2 text-right">₱{(Number(item.unitPrice) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          <td className="py-2 text-right">{disc > 0 ? `₱${disc.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</td>
                           <td className="py-2 text-right">₱{amt.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                         </tr>
                       );
@@ -776,7 +941,7 @@ const SOAPrintView = ({ soa, members, loas, onClose }) => {
                 <ul className="text-sm space-y-1">
                   {soa.documents.map((doc, idx) => (
                     <li key={doc.id || idx} className="flex items-center justify-between border-b border-gray-200 py-1">
-                      <span>📎 {doc.name}</span>
+                      <span>📎 {doc.fileName || doc.name}</span>
                       <span className="text-xs text-gray-600 italic">{doc.description || '—'}</span>
                     </li>
                   ))}

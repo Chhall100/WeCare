@@ -68,7 +68,7 @@ const Sidebar = ({ currentView, setCurrentView, user, onLogout, counts, isOpen, 
       { id: 'members', icon: Users, label: 'Members Directory', badge: counts.members },
       { id: 'consultations', icon: Stethoscope, label: 'Consultation Requests', badge: counts.consultations },
       { id: 'loa', icon: FileSignature, label: 'LOA Requests', badge: counts.loas },
-      { id: 'soa', icon: Receipt, label: 'SOA Review', badge: counts.pendingSOAs },
+      { id: 'soa', icon: Receipt, label: 'SOA', badge: counts.pendingSOAs },
       { id: 'reports', icon: BarChart3, label: 'Reports' },
     ],
     director: [

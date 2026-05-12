@@ -1,13 +1,13 @@
 // ============ SEED DATA ============
 export const initialMembers = [
   {
-    id: 'M001', employeeId: '2024-001', name: 'Carmelita Tiglao', department: 'College of Nursing',
-    status: 'Permanent', photo: null, email: 'c.tiglao@wesleyan.edu.ph', phone: '0917-555-0101',
-    age: 48, gender: 'Female', dateHired: '2010-06-15', active: true,
+    id: 'M001', employeeId: '2024-001', name: 'Juan Dela Cruz', department: 'College of Nursing',
+    status: 'Permanent', photo: null, email: 'j.delacruz@wesleyan.edu.ph', phone: '0917-555-0101',
+    age: 45, gender: 'Male', dateHired: '2010-06-15', active: true,
     approvalStatus: 'Approved', approvedBy: 'Maria Santos', approvedAt: '2024-01-20',
     dependents: [
-      { id: 'D001', name: 'Juan Tiglao', relationship: 'Spouse', age: 52, photo: null },
-      { id: 'D002', name: 'Maria Tiglao', relationship: 'Child', age: 16, photo: null },
+      { id: 'D001', name: 'Rosa Dela Cruz', relationship: 'Spouse', age: 42, photo: null },
+      { id: 'D002', name: 'Carlo Dela Cruz', relationship: 'Child', age: 16, photo: null },
     ]
   },
   {
@@ -85,9 +85,57 @@ export const initialLOAs = [
 ];
 
 export const initialSOAs = [
-  { id: 'S001', loaId: 'L-005049', memberId: 'M001', dateUploaded: '2026-03-15', laboratory: 800, xray: 0, medicines: 450, others: 250, total: 1500, document: 'SOA_005049.pdf', remarks: 'Lab tests completed', status: 'Reviewed', reviewedBy: 'Maria Santos', reviewedAt: '2026-03-16' },
-  { id: 'S002', loaId: 'L-005050', memberId: 'M002', dateUploaded: '2026-03-18', laboratory: 600, xray: 1800, medicines: 400, others: 0, total: 2800, document: 'SOA_005050.pdf', remarks: 'Chest x-ray and CBC', status: 'Reviewed', reviewedBy: 'Maria Santos', reviewedAt: '2026-03-19' },
-  { id: 'S003', loaId: 'L-005051', memberId: 'M004', dateUploaded: '2026-03-22', laboratory: 1200, xray: 0, medicines: 1800, others: 5500, total: 8500, document: 'SOA_005051.pdf', remarks: 'Ultrasound and meds', status: 'Pending', reviewedBy: null, reviewedAt: null },
+  {
+    id: 'S001', loaId: 'L-005049', memberId: 'M001', dateUploaded: '2026-03-15',
+    laboratory: 800, xray: 0, medicines: 450, professionalFee: 0, others: 250, total: 1500,
+    remarks: 'Lab tests and supplies completed', status: 'Reviewed',
+    reviewedBy: 'Maria Santos', reviewedAt: '2026-03-16',
+    documents: [], incompleteItems: [],
+    lineItems: [
+      { category: 'Laboratory', description: 'CBC (Complete Blood Count)', qty: 1, unitPrice: 500, discount: 0 },
+      { category: 'Laboratory', description: 'Urinalysis', qty: 1, unitPrice: 300, discount: 0 },
+      { category: 'Drugs & Medicines', description: 'Ferrous Sulfate 325mg', qty: 30, unitPrice: 10, discount: 0 },
+      { category: 'Drugs & Medicines', description: 'Vitamin C 500mg', qty: 15, unitPrice: 10, discount: 0 },
+      { category: 'Supplies', description: 'Alcohol Swab', qty: 10, unitPrice: 10, discount: 0 },
+      { category: 'Supplies', description: 'Face Mask', qty: 10, unitPrice: 15, discount: 0 },
+    ],
+  },
+  {
+    id: 'S002', loaId: 'L-005050', memberId: 'M002', dateUploaded: '2026-03-18',
+    laboratory: 600, xray: 1800, medicines: 400, professionalFee: 0, others: 0, total: 2800,
+    remarks: 'Chest x-ray and CBC for bronchitis', status: 'Reviewed',
+    reviewedBy: 'Maria Santos', reviewedAt: '2026-03-19',
+    documents: [], incompleteItems: [],
+    lineItems: [
+      { category: 'Laboratory', description: 'CBC WITH APC', qty: 1, unitPrice: 420, discount: 0 },
+      { category: 'Laboratory', description: 'Sputum Culture', qty: 1, unitPrice: 180, discount: 0 },
+      { category: 'Diagnostic Imaging', description: 'Chest X-ray PA View', qty: 1, unitPrice: 1800, discount: 0 },
+      { category: 'Drugs & Medicines', description: 'Azithromycin 500mg', qty: 5, unitPrice: 60, discount: 0 },
+      { category: 'Drugs & Medicines', description: 'Salbutamol Syrup 100ml', qty: 1, unitPrice: 100, discount: 0 },
+    ],
+  },
+  {
+    id: 'S003', loaId: 'L-005051', memberId: 'M004', dateUploaded: '2026-03-22',
+    laboratory: 1200, xray: 0, medicines: 1800, professionalFee: 0, others: 5500, total: 8500,
+    remarks: 'Emergency admission — R/O Appendicitis', status: 'Pending',
+    reviewedBy: null, reviewedAt: null,
+    documents: [], incompleteItems: [],
+    lineItems: [
+      { category: 'Laboratory', description: 'CBC WITH APC', qty: 1, unitPrice: 420, discount: 0 },
+      { category: 'Laboratory', description: 'Urinalysis', qty: 1, unitPrice: 300, discount: 0 },
+      { category: 'Laboratory', description: 'Blood Urea Nitrogen (BUN)', qty: 1, unitPrice: 480, discount: 0 },
+      { category: 'Drugs & Medicines', description: 'Cefuroxime 500mg', qty: 14, unitPrice: 80, discount: 0 },
+      { category: 'Drugs & Medicines', description: 'Paracetamol 500mg', qty: 20, unitPrice: 15, discount: 0 },
+      { category: 'Drugs & Medicines', description: 'Mefenamic Acid 500mg', qty: 10, unitPrice: 38, discount: 0 },
+      { category: 'Room & Board', description: 'Ward Room 303-1', qty: 2, unitPrice: 1500, discount: 0 },
+      { category: 'Emergency Room', description: 'Admission Kit', qty: 1, unitPrice: 655, discount: 0 },
+      { category: 'Emergency Room', description: 'IV Insertion Fee', qty: 1, unitPrice: 200, discount: 0 },
+      { category: 'Emergency Room', description: 'ECG with Interpretation', qty: 1, unitPrice: 300, discount: 0 },
+      { category: 'Supplies', description: 'IV Fluid PNSS 500ml', qty: 3, unitPrice: 170, discount: 0 },
+      { category: 'Supplies', description: 'Medical Gloves Medium', qty: 10, unitPrice: 12.50, discount: 0 },
+      { category: 'Miscellaneous', description: 'Miscellaneous Hospital Charges', qty: 1, unitPrice: 710, discount: 0 },
+    ],
+  },
 ];
 
 export const initialSystemUsers = [
@@ -95,18 +143,18 @@ export const initialSystemUsers = [
   { id: 'U002', name: 'Maria Santos', username: 'coordinator', password: 'coord123', email: 'maria.santos@wup.edu.ph', role: 'coordinator', active: true, memberId: null, lastLogin: '2026-04-20', createdAt: '2024-01-15' },
   { id: 'U003', name: 'Dr. Vibelle Reyes', username: 'director', password: 'director123', email: 'vreyes@wup.edu.ph', role: 'director', active: true, memberId: null, lastLogin: '2026-04-19', createdAt: '2023-08-20' },
   { id: 'U004', name: 'Pedro Gonzales', username: 'p.gonzales', password: 'coord456', email: 'pgonzales@wup.edu.ph', role: 'coordinator', active: false, memberId: null, lastLogin: '2026-02-14', createdAt: '2024-06-10' },
-  { id: 'U005', name: 'Carmelita Tiglao', username: 'c.tiglao', password: 'member123', email: 'c.tiglao@wesleyan.edu.ph', role: 'member', active: true, memberId: 'M001', lastLogin: '2026-04-18', createdAt: '2024-01-20' },
+  { id: 'U005', name: 'Juan Dela Cruz', username: 'j.delacruz', password: 'member123', email: 'j.delacruz@wesleyan.edu.ph', role: 'member', active: true, memberId: 'M001', lastLogin: '2026-04-18', createdAt: '2024-01-20' },
   { id: 'U006', name: 'Mark Steven Reyes', username: 'm.reyes', password: 'member456', email: 'm.reyes@wesleyan.edu.ph', role: 'member', active: true, memberId: 'M002', lastLogin: '2026-04-10', createdAt: '2024-02-15' },
 ];
 
 export const initialAuditLogs = [
   { id: 'A001', timestamp: '2026-04-20T08:15:00', user: 'Maria Santos', role: 'coordinator', action: 'Login', description: 'Signed in to WeCare', ip: '192.168.1.42' },
-  { id: 'A002', timestamp: '2026-04-20T08:22:00', user: 'Maria Santos', role: 'coordinator', action: 'Create', description: 'Created consultation CS-000284 for Carmelita Tiglao', ip: '192.168.1.42' },
+  { id: 'A002', timestamp: '2026-04-20T08:22:00', user: 'Maria Santos', role: 'coordinator', action: 'Create', description: 'Created consultation CS-000284 for Juan Dela Cruz', ip: '192.168.1.42' },
   { id: 'A003', timestamp: '2026-04-20T09:05:00', user: 'Dr. Vibelle Reyes', role: 'director', action: 'Approve', description: 'Approved LOA L-005050 — WUP-H diagnostic exam', ip: '192.168.1.88' },
   { id: 'A004', timestamp: '2026-04-19T14:30:00', user: 'IT Administrator', role: 'admin', action: 'Update', description: 'Updated system coverage limit to ₱150,000', ip: '192.168.1.10' },
   { id: 'A005', timestamp: '2026-04-19T10:12:00', user: 'Maria Santos', role: 'coordinator', action: 'Create', description: 'Uploaded SOA for Ana Bautista', ip: '192.168.1.42' },
   { id: 'A006', timestamp: '2026-04-18T16:45:00', user: 'Dr. Vibelle Reyes', role: 'director', action: 'Reject', description: 'Rejected LOA L-005048 — insufficient documentation', ip: '192.168.1.88' },
-  { id: 'A007', timestamp: '2026-04-18T11:20:00', user: 'Carmelita Tiglao', role: 'member', action: 'Login', description: 'Signed in to member portal', ip: '203.177.12.45' },
+  { id: 'A007', timestamp: '2026-04-18T11:20:00', user: 'Juan Dela Cruz', role: 'member', action: 'Login', description: 'Signed in to member portal', ip: '203.177.12.45' },
   { id: 'A008', timestamp: '2026-04-17T15:30:00', user: 'IT Administrator', role: 'admin', action: 'Create', description: 'Created new user account: Pedro Gonzales', ip: '192.168.1.10' },
   { id: 'A009', timestamp: '2026-04-17T09:00:00', user: 'Maria Santos', role: 'coordinator', action: 'Update', description: 'Updated member info: Roberto Santos', ip: '192.168.1.42' },
   { id: 'A010', timestamp: '2026-04-16T13:15:00', user: 'Dr. Vibelle Reyes', role: 'director', action: 'Approve', description: 'Approved LOA L-005049', ip: '192.168.1.88' },

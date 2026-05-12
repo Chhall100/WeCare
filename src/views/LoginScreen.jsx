@@ -5,7 +5,7 @@ import {
   User, Plus, Trash2, Lock, Eye, EyeOff, Check, ArrowLeft,
   KeyRound, X, Mail
 } from 'lucide-react';
-import { api } from '../services/api-backend.js';
+import { api } from '../services/api.js';
 
 const LoginScreen = ({ onLogin, onRegister }) => {
   const [logoError, setLogoError] = useState(false);
@@ -392,21 +392,34 @@ const LoginScreen = ({ onLogin, onRegister }) => {
                     {loading ? 'Signing in…' : <><span>Sign In</span><ChevronRight className="w-4 h-4" /></>}
                   </button>
 
-                  <div className="hidden md:block pt-3 border-t border-gray-100 mb-4">
-                    <p className="text-[11px] text-gray-400 text-center mb-2">Demo credentials for testing</p>
-                    <div className="grid grid-cols-2 gap-2 text-[11px]">
-                      {[
-                        { color: 'purple', role: 'Admin (IT)', cred: 'admin / admin123' },
-                        { color: 'emerald', role: 'Coordinator', cred: 'coordinator / coord123' },
-                        { color: 'yellow', role: 'Director', cred: 'director / director123' },
-                        { color: 'blue', role: 'Member', cred: 'j.delacruz / member123' },
-                      ].map(({ color, role, cred }) => (
-                        <div key={role} className={`bg-${color}-50 rounded-lg p-2`}>
-                          <div className={`font-semibold text-${color}-900`}>{role}</div>
-                          <div className="text-gray-500 font-mono">{cred}</div>
+                  <div className="pt-3 border-t border-gray-100 mb-4">
+                    {(() => {
+                      const devAccounts = [
+                        { label: 'Admin (IT)', username: 'admin', password: 'admin123', color: 'text-purple-700 bg-purple-50' },
+                        { label: 'Coordinator', username: 'coordinator', password: 'coord123', color: 'text-emerald-700 bg-emerald-50' },
+                        { label: 'Director', username: 'director', password: 'director123', color: 'text-yellow-700 bg-yellow-50' },
+                        { label: 'Member', username: 'j.delacruz', password: 'member123', color: 'text-blue-700 bg-blue-50' },
+                      ];
+                      return (
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider whitespace-nowrap">Dev login</span>
+                          <select
+                            defaultValue=""
+                            onChange={e => {
+                              const acc = devAccounts.find(a => a.username === e.target.value);
+                              if (acc) { setUsername(acc.username); setPassword(acc.password); }
+                              e.target.value = '';
+                            }}
+                            className="flex-1 text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white text-gray-600 focus:outline-none focus:border-emerald-400 cursor-pointer"
+                          >
+                            <option value="" disabled>Select a role…</option>
+                            {devAccounts.map(a => (
+                              <option key={a.username} value={a.username}>{a.label} — {a.username}</option>
+                            ))}
+                          </select>
                         </div>
-                      ))}
-                    </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="pt-1 md:pt-4 text-center">
