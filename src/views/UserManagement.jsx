@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Search, UserPlus, ShieldCheck, Briefcase, Sparkles, User,
   Lock, Edit, Trash2, X, AlertCircle
@@ -32,16 +32,31 @@ const AdminUserManagementView = ({ systemUsers, setSystemUsers, members, onMenuT
   const [editing, setEditing] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [tempCredentials, setTempCredentials] = useState(null);
 
   const filtered = useMemo(() => {
     let list = systemUsers;
     if (filter !== 'All') list = list.filter(u => u.role === filter.toLowerCase());
     if (search) {
       const q = search.toLowerCase();
-      list = list.filter(u => u.name.toLowerCase().includes(q) || u.email?.toLowerCase().includes(q) || u.username?.toLowerCase().includes(q));
+      list = list.filter(u =>
+        u.name.toLowerCase().includes(q)
+        || u.email?.toLowerCase().includes(q)
+        || u.username?.toLowerCase().includes(q)
+        || u.memberId?.toLowerCase().includes(q)
+      );
     }
     return list;
   }, [systemUsers, search, filter]);
+
+  const copyToClipboard = async (text, label) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(`${label} copied to clipboard.`, 'success');
+    } catch (err) {
+      toast(`Copy failed. Please copy ${label} manually.`, 'error');
+    }
+  };
 
   const handleSave = async (data) => {
     setSaving(true);
@@ -51,9 +66,14 @@ const AdminUserManagementView = ({ systemUsers, setSystemUsers, members, onMenuT
         setSystemUsers(prev => prev.map(u => u.id === editing.id ? updated : u));
         toast('User updated successfully.', 'success');
       } else {
-        const created = await api.createUser({ ...data, createdAt: new Date().toISOString() });
+        const created = await api.createUser(data);
         setSystemUsers(prev => [...prev, created]);
-        toast('User created successfully.', 'success');
+        if (created.tempPassword) {
+          setTempCredentials({ username: created.username, password: created.tempPassword, name: created.name });
+          toast('User created successfully. Temporary password generated.', 'success');
+        } else {
+          toast('User created successfully.', 'success');
+        }
       }
       setShowModal(false);
       setEditing(null);
@@ -103,7 +123,12 @@ const AdminUserManagementView = ({ systemUsers, setSystemUsers, members, onMenuT
       <TopBar title="User Management" subtitle="Manage system users, roles, and access" onMenuToggle={onMenuToggle}>
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search users..." className="w-full md:w-56 pl-10 pr-4 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600" />
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name, username, email, or member ID" className="w-full md:w-56 pl-10 pr-10 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600" />
+          {search && (
+            <button type="button" onClick={() => setSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700">
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
         <select value={filter} onChange={e => setFilter(e.target.value)} className="px-3 py-2 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none focus:border-emerald-600">
           <option>All</option><option>Admin</option><option>Coordinator</option><option>Director</option><option>Member</option>
@@ -112,6 +137,35 @@ const AdminUserManagementView = ({ systemUsers, setSystemUsers, members, onMenuT
           <UserPlus className="w-4 h-4" /> Add User
         </button>
       </TopBar>
+
+      {tempCredentials && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-6 no-print">
+          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto scrollbar-thin">
+            <div className="p-6 border-b border-gray-100 flex items-center justify-between sticky top-0 bg-white">
+              <div>
+                <h3 className="font-display text-xl font-semibold text-emerald-900">Temporary credentials generated</h3>
+                <p className="text-xs text-gray-500">Copy them now. This is the only time they will be displayed.</p>
+              </div>
+              <button onClick={() => setTempCredentials(null)} className="w-8 h-8 rounded-lg hover:bg-gray-100 flex items-center justify-center"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-sm text-emerald-900">
+                <div className="font-semibold">Access credentials</div>
+                <div className="mt-3 space-y-2 text-gray-800">
+                  <div><span className="font-semibold">Name:</span> {tempCredentials.name}</div>
+                  <div><span className="font-semibold">Username:</span> <span className="font-mono">{tempCredentials.username}</span></div>
+                  <div><span className="font-semibold">Password:</span> <span className="font-mono">{tempCredentials.password}</span></div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => copyToClipboard(tempCredentials.username, 'Username')} className="rounded-xl bg-emerald-800 text-white px-4 py-2 text-sm font-semibold hover:bg-emerald-900">Copy username</button>
+                <button type="button" onClick={() => copyToClipboard(tempCredentials.password, 'Password')} className="rounded-xl bg-emerald-800 text-white px-4 py-2 text-sm font-semibold hover:bg-emerald-900">Copy password</button>
+                <button type="button" onClick={() => setTempCredentials(null)} className="rounded-xl border border-emerald-600 text-emerald-900 px-4 py-2 text-sm font-semibold hover:bg-emerald-100">Close</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="p-4 md:p-8 pb-0 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 md:gap-3 lg:gap-4">
         {['admin','coordinator','director','member'].map(r => {
@@ -201,7 +255,7 @@ const AdminUserManagementView = ({ systemUsers, setSystemUsers, members, onMenuT
         </div>
       </div>
 
-      {showModal && <AdminUserFormModal user={editing} onSave={handleSave} onClose={() => { setShowModal(false); setEditing(null); }} saving={saving} strongPasswords={settings?.strongPasswords} />}
+      {showModal && <AdminUserFormModal user={editing} members={members} onSave={handleSave} onClose={() => { setShowModal(false); setEditing(null); }} saving={saving} strongPasswords={settings?.strongPasswords} />}
       {confirmDelete && (
         <ConfirmModal
           title="Delete User"
@@ -216,11 +270,79 @@ const AdminUserManagementView = ({ systemUsers, setSystemUsers, members, onMenuT
   );
 };
 
-const AdminUserFormModal = ({ user, onSave, onClose, saving, strongPasswords }) => {
-  const [form, setForm] = useState(user || { name: '', username: '', email: '', role: 'coordinator', active: true, lastLogin: null, photo: null });
+const AdminUserFormModal = ({ user, members, onSave, onClose, saving, strongPasswords }) => {
+  const memberProfile = useMemo(() => {
+    if (!user?.memberId) return null;
+    return members.find(m => m.id === user.memberId) || null;
+  }, [user, members]);
+
+  const splitMemberName = (fullName) => {
+    const parts = (fullName || '').trim().split(/\s+/).filter(Boolean);
+    return {
+      lastName: parts[0] || '',
+      firstName: parts[1] || '',
+      middleName: parts.length > 2 ? parts.slice(2).join(' ') : '',
+      suffix: ''
+    };
+  };
+
+  const buildInitialForm = () => {
+    const base = {
+      name: user?.name || '',
+      username: user?.username || '',
+      email: user?.email || '',
+      role: user?.role || 'coordinator',
+      active: user?.active !== false,
+      lastLogin: user?.lastLogin || null,
+      photo: user?.photo || null,
+      employeeId: '',
+      department: '',
+      phone: '',
+      age: '',
+      gender: 'Female',
+      civilStatus: 'Single',
+      middleName: '',
+      suffix: '',
+      firstName: '',
+      lastName: '',
+    };
+
+    if (memberProfile) {
+      base.name = memberProfile.name || base.name;
+      base.email = memberProfile.email || base.email;
+      base.employeeId = memberProfile.employeeId || '';
+      base.department = memberProfile.department || '';
+      base.phone = memberProfile.phone || '';
+      base.age = memberProfile.age ?? '';
+      base.gender = memberProfile.gender || 'Female';
+      base.civilStatus = memberProfile.civilStatus || 'Single';
+      base.photo = memberProfile.photo || base.photo;
+      const parsed = splitMemberName(memberProfile.name || base.name);
+      base.lastName = parsed.lastName;
+      base.firstName = parsed.firstName;
+      base.middleName = parsed.middleName;
+      base.suffix = parsed.suffix;
+    } else if (user?.role === 'member') {
+      const parsed = splitMemberName(user.name || '');
+      base.lastName = parsed.lastName;
+      base.firstName = parsed.firstName;
+      base.middleName = parsed.middleName;
+      base.suffix = parsed.suffix;
+    }
+
+    return base;
+  };
+
+  const [form, setForm] = useState(buildInitialForm());
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState({});
   const photoInputRef = useRef(null);
+
+  useEffect(() => {
+    setForm(buildInitialForm());
+    setPassword('');
+    setErrors({});
+  }, [user, memberProfile]);
 
   const handlePhotoUpload = (e) => {
     const file = e.target.files?.[0];
@@ -232,11 +354,19 @@ const AdminUserFormModal = ({ user, onSave, onClose, saving, strongPasswords }) 
 
   const validate = () => {
     const e = {};
-    if (!form.name.trim()) e.name = 'Full name is required';
+    if (form.role === 'member') {
+      if (!form.lastName.trim()) e.lastName = 'Last name is required';
+      if (!form.firstName.trim()) e.firstName = 'First name is required';
+      if (!form.employeeId.trim()) e.employeeId = 'Employee ID is required';
+      if (!form.department.trim()) e.department = 'Department is required';
+      if (!form.phone.trim()) e.phone = 'Phone is required';
+      if (!form.age) e.age = 'Age is required';
+    } else {
+      if (!form.name.trim()) e.name = 'Full name is required';
+    }
     if (!form.username.trim()) e.username = 'Username is required';
     if (!form.email.trim()) e.email = 'Email is required';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) e.email = 'Enter a valid email address';
-    if (!user && !password) e.password = 'Password is required for new users';
     if (password) {
       const pwErr = validatePassword(password, strongPasswords);
       if (pwErr) e.password = pwErr;
@@ -244,11 +374,34 @@ const AdminUserFormModal = ({ user, onSave, onClose, saving, strongPasswords }) 
     return e;
   };
 
+  const buildMemberName = () => {
+    const parts = [form.lastName.trim(), form.firstName.trim()];
+    if (form.middleName.trim()) parts.push(form.middleName.trim());
+    if (form.suffix.trim()) parts.push(form.suffix.trim());
+    return parts.join(' ');
+  };
+
   const handleSubmit = () => {
     const e = validate();
     if (Object.keys(e).length) { setErrors(e); return; }
     const payload = { ...form };
+    if (form.role === 'member') {
+      payload.name = buildMemberName();
+    } else {
+      payload.memberId = null;
+      delete payload.employeeId;
+      delete payload.department;
+      delete payload.phone;
+      delete payload.age;
+      delete payload.gender;
+      delete payload.civilStatus;
+      delete payload.firstName;
+      delete payload.lastName;
+      delete payload.middleName;
+      delete payload.suffix;
+    }
     if (password) payload.password = password;
+    else delete payload.password;
     onSave(payload);
   };
 
@@ -287,11 +440,38 @@ const AdminUserFormModal = ({ user, onSave, onClose, saving, strongPasswords }) 
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">Full Name <span className="text-red-500">*</span></label>
-            <input value={form.name} onChange={e => { setForm({...form, name: e.target.value}); setErrors(p => ({...p, name: ''})); }} {...f('name')} />
-            {errors.name && <p className="text-xs text-red-600 mt-1 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.name}</p>}
-          </div>
+          {form.role === 'member' ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">Last Name <span className="text-red-500">*</span></label>
+                  <input value={form.lastName} onChange={e => { setForm({...form, lastName: e.target.value}); setErrors(p => ({...p, lastName: ''})); }} {...f('lastName')} />
+                  {errors.lastName && <p className="text-xs text-red-600 mt-1 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.lastName}</p>}
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">First Name <span className="text-red-500">*</span></label>
+                  <input value={form.firstName} onChange={e => { setForm({...form, firstName: e.target.value}); setErrors(p => ({...p, firstName: ''})); }} {...f('firstName')} />
+                  {errors.firstName && <p className="text-xs text-red-600 mt-1 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.firstName}</p>}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">Middle Name</label>
+                  <input value={form.middleName} onChange={e => setForm({...form, middleName: e.target.value})} {...f('middleName')} />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">Suffix</label>
+                  <input value={form.suffix} onChange={e => setForm({...form, suffix: e.target.value})} {...f('suffix')} />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">Full Name <span className="text-red-500">*</span></label>
+              <input value={form.name} onChange={e => { setForm({...form, name: e.target.value}); setErrors(p => ({...p, name: ''})); }} {...f('name')} />
+              {errors.name && <p className="text-xs text-red-600 mt-1 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.name}</p>}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">Username <span className="text-red-500">*</span></label>
@@ -312,15 +492,65 @@ const AdminUserFormModal = ({ user, onSave, onClose, saving, strongPasswords }) 
               ))}
             </div>
           </div>
+          {form.role === 'member' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">Employee ID <span className="text-red-500">*</span></label>
+                  <input value={form.employeeId} onChange={e => { setForm({...form, employeeId: e.target.value}); setErrors(p => ({...p, employeeId: ''})); }} {...f('employeeId')} />
+                  {errors.employeeId && <p className="text-xs text-red-600 mt-1 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.employeeId}</p>}
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">Department <span className="text-red-500">*</span></label>
+                  <input value={form.department} onChange={e => { setForm({...form, department: e.target.value}); setErrors(p => ({...p, department: ''})); }} {...f('department')} />
+                  {errors.department && <p className="text-xs text-red-600 mt-1 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.department}</p>}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">Phone <span className="text-red-500">*</span></label>
+                  <input value={form.phone} onChange={e => { setForm({...form, phone: e.target.value}); setErrors(p => ({...p, phone: ''})); }} {...f('phone')} />
+                  {errors.phone && <p className="text-xs text-red-600 mt-1 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.phone}</p>}
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">Age <span className="text-red-500">*</span></label>
+                  <input type="number" value={form.age} onChange={e => { setForm({...form, age: e.target.value}); setErrors(p => ({...p, age: ''})); }} {...f('age')} />
+                  {errors.age && <p className="text-xs text-red-600 mt-1 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.age}</p>}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">Gender <span className="text-red-500">*</span></label>
+                  <select value={form.gender} onChange={e => setForm({...form, gender: e.target.value})} className={f('gender').className}>
+                    <option>Female</option>
+                    <option>Male</option>
+                    <option>Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">Civil Status <span className="text-red-500">*</span></label>
+                  <select value={form.civilStatus} onChange={e => setForm({...form, civilStatus: e.target.value})} className={f('civilStatus').className}>
+                    <option>Single</option>
+                    <option>Married</option>
+                    <option>Widowed</option>
+                    <option>Separated</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">
-              {user ? 'New Password' : 'Password'} {!user && <span className="text-red-500">*</span>}
+              {user ? 'New Password' : 'Password'}
             </label>
             <input type="password" value={password} onChange={e => { setPassword(e.target.value); setErrors(p => ({...p, password: ''})); }}
-              placeholder={user ? 'Leave blank to keep current password' : strongPasswords ? 'Min 12 chars, uppercase, number, symbol' : 'Min 8 characters'}
+              placeholder={user ? 'Leave blank to keep current password' : strongPasswords ? 'Leave blank to auto-generate a strong temporary password' : 'Leave blank to auto-generate a temporary password'}
               className={`w-full px-4 py-2.5 rounded-xl border-2 focus:outline-none text-sm ${errors.password ? 'border-red-400 focus:border-red-500' : 'border-gray-200 focus:border-emerald-600'}`} />
             {errors.password && <p className="text-xs text-red-600 mt-1 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.password}</p>}
-            {strongPasswords && !errors.password && (
+            {!user && !errors.password && (
+              <p className="text-xs text-gray-500 mt-1">Leave blank to generate a temporary password you can copy and share with the user.</p>
+            )}
+            {user && strongPasswords && !errors.password && (
               <p className="text-xs text-gray-500 mt-1">Strong passwords required: min 12 chars, uppercase, lowercase, number, symbol.</p>
             )}
           </div>

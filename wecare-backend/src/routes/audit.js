@@ -1,31 +1,14 @@
 const express = require('express');
-const pool = require('../config/database');
+const AuditLog = require('../models/AuditLog');
 const { verifyToken, authorizeRoles } = require('../middleware/auth');
 
 const router = express.Router();
 
 router.get('/', verifyToken, authorizeRoles('admin', 'director'), async (req, res) => {
   try {
-    const result = await pool.query(`
-      SELECT
-        al.id,
-        al.user_id,
-        u.name as user_name,
-        al.action,
-        al.entity_type,
-        al.entity_id,
-        al.details,
-        al.timestamp
-      FROM audit_logs al
-      LEFT JOIN users u ON al.user_id = u.id
-      ORDER BY al.timestamp DESC
-      LIMIT 1000
-    `);
-
-    res.json(result.rows);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+    const logs = await AuditLog.find().sort({ timestamp: -1 }).limit(1000);
+    res.json(logs.map(l => l.toJSON()));
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 module.exports = router;

@@ -1,216 +1,95 @@
 const express = require('express');
-const bcrypt = require('bcryptjs');
-const pool = require('../config/database');
-const { generateId, logAudit } = require('../utils/helpers');
+const Member = require('../models/Member');
+const User = require('../models/User');
+const { generateId, hashPassword, isEmailValid, logAudit } = require('../utils/helpers');
 const { verifyToken, authorizeRoles } = require('../middleware/auth');
 
 const router = express.Router();
 
-// Get all members
 router.get('/', verifyToken, async (req, res) => {
   try {
-    const result = await pool.query(`
-      SELECT m.*, json_agg(json_build_object(
-        'id', d.id,
-        'name', d.name,
-        'relationship', d.relationship,
-        'age', d.age,
-        'photo', d.photo
-      )) FILTER (WHERE d.id IS NOT NULL) as dependents
-      FROM members m
-      LEFT JOIN dependents d ON m.id = d.member_id
-      GROUP BY m.id
-      ORDER BY m.created_at DESC
-    `);
-
-    res.json(result.rows);
-  } catch (error) {
-    console.error('Get members error:', error);
-    res.status(500).json({ error: error.message });
-  }
+    const members = await Member.find().sort({ createdAt: -1 });
+    res.json(members.map(m => m.toJSON()));
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// Create member
 router.post('/', verifyToken, authorizeRoles('admin', 'coordinator'), async (req, res) => {
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
+    const { dependents = [], employeeId, name, email, phone, department, age, gender, civilStatus, photo, ...rest } = req.body;
+    if (!employeeId?.trim()) return res.status(400).json({ error: 'Employee ID is required.' });
+    if (!name?.trim()) return res.status(400).json({ error: 'Name is required.' });
+    if (!email?.trim() || !isEmailValid(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (!phone?.trim()) return res.status(400).json({ error: 'Phone is required.' });
+    if (!department?.trim()) return res.status(400).json({ error: 'Department is required.' });
 
-    const { name, employeeId, department, email, phone, age, gender, civilStatus, status, photo, dateHired, password, dependents } = req.body;
-    const memberId = generateId('M');
+    const existingMember = await Member.findOne({ $or: [{ employeeId: employeeId.trim() }, { email: email.trim().toLowerCase() }] });
+    if (existingMember) return res.status(400).json({ error: 'Employee ID or email already registered.' });
 
-    // Hash password if provided
-    let hashedPassword = null;
-    if (password) {
-      hashedPassword = await bcrypt.hash(password, 10);
-    }
-
-    await client.query(
-      `INSERT INTO members (id, employee_id, name, email, phone, department, age, gender, civil_status, status, photo, date_hired, active, approval_status, password, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())`,
-      [memberId, employeeId, name, email, phone, department, age, gender, civilStatus || 'Single', status || 'Permanent', photo || null, dateHired || null, true, 'Approved', hashedPassword]
-    );
-
-    // Add dependents if provided
-    if (dependents && Array.isArray(dependents)) {
-      for (const dep of dependents) {
-        const depId = generateId('D');
-        await client.query(
-          `INSERT INTO dependents (id, member_id, name, relationship, age, photo, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
-          [depId, memberId, dep.name, dep.relationship, dep.age || null, dep.photo || null]
-        );
-      }
-    }
-
-    await logAudit(client, req.user.id, 'Member created', 'members', memberId, { name, employeeId });
-    await client.query('COMMIT');
-
-    const newMember = await pool.query(
-      'SELECT * FROM members WHERE id = $1',
-      [memberId]
-    );
-
-    res.status(201).json(newMember.rows[0]);
-  } catch (error) {
-    await client.query('ROLLBACK');
-    console.error('Create member error:', error);
-    res.status(400).json({ error: error.message });
-  } finally {
-    client.release();
-  }
+    const member = await Member.create({
+      _id: generateId('M'), employeeId: employeeId.trim(), name: name.trim(), email: email.trim().toLowerCase(), phone: phone.trim(), department: department.trim(),
+      age: parseInt(age, 10) || null, gender: gender || 'Female', civilStatus: civilStatus || 'Single', photo: photo || null,
+      active: true, approvalStatus: 'Approved', approvedBy: req.user.name, approvedAt: new Date(),
+      dependents: dependents.map(d => ({ _id: generateId('D'), name: d.name, relationship: d.relationship, age: parseInt(d.age, 10) || null, photo: d.photo || null })),
+      ...rest,
+    });
+    await logAudit(req.user.id, req.user.name, req.user.role, 'Create', `Created member: ${member.name}`);
+    res.status(201).json(member.toJSON());
+  } catch (err) { res.status(400).json({ error: err.message }); }
 });
 
-// Update member
 router.put('/:id', verifyToken, authorizeRoles('admin', 'coordinator'), async (req, res) => {
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-
-    const { id } = req.params;
-    const { name, department, email, phone, age, gender, civilStatus, status, photo, dateHired, dependents } = req.body;
-
-    await client.query(
-      `UPDATE members SET name = $1, department = $2, email = $3, phone = $4, age = $5, gender = $6, civil_status = $7, status = $8, photo = $9, date_hired = $10, updated_at = NOW()
-       WHERE id = $11`,
-      [name, department, email, phone, age, gender, civilStatus, status, photo, dateHired, id]
-    );
-
-    // Update dependents
-    if (dependents && Array.isArray(dependents)) {
-      // Remove old dependents
-      await client.query('DELETE FROM dependents WHERE member_id = $1', [id]);
-
-      // Add new dependents
-      for (const dep of dependents) {
-        const depId = dep.id?.startsWith('D') ? dep.id : generateId('D');
-        await client.query(
-          `INSERT INTO dependents (id, member_id, name, relationship, age, photo, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
-          [depId, id, dep.name, dep.relationship, dep.age || null, dep.photo || null]
-        );
-      }
+    const { dependents, ...rest } = req.body;
+    const update = { ...rest };
+    if (dependents !== undefined) {
+      update.dependents = dependents.map(d => ({ _id: d.id || d._id || generateId('D'), ...d }));
     }
-
-    await logAudit(client, req.user.id, 'Member updated', 'members', id, { name });
-    await client.query('COMMIT');
-
-    const updated = await pool.query('SELECT * FROM members WHERE id = $1', [id]);
-    res.json(updated.rows[0]);
-  } catch (error) {
-    await client.query('ROLLBACK');
-    console.error('Update member error:', error);
-    res.status(400).json({ error: error.message });
-  } finally {
-    client.release();
-  }
+    const member = await Member.findByIdAndUpdate(req.params.id, update, { new: true });
+    await logAudit(req.user.id, req.user.name, req.user.role, 'Update', `Updated member: ${member.name}`);
+    res.json(member.toJSON());
+  } catch (err) { res.status(400).json({ error: err.message }); }
 });
 
-// Delete member
 router.delete('/:id', verifyToken, authorizeRoles('admin'), async (req, res) => {
   try {
-    const { id } = req.params;
-
-    await pool.query('DELETE FROM members WHERE id = $1', [id]);
-    await logAudit(pool, req.user.id, 'Member deleted', 'members', id);
-
+    const target = await Member.findById(req.params.id);
+    if (!target) return res.status(404).json({ error: 'Member not found.' });
+    await Member.findByIdAndDelete(req.params.id);
+    const label = target.employeeId ? `${target.name} (${target.employeeId})` : target.name || req.params.id;
+    await logAudit(req.user.id, req.user.name, req.user.role, 'Delete', `Deleted member: ${label}`);
     res.json({ success: true });
-  } catch (error) {
-    console.error('Delete member error:', error);
-    res.status(500).json({ error: error.message });
-  }
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// Approve member
 router.post('/:id/approve', verifyToken, authorizeRoles('admin', 'coordinator', 'director'), async (req, res) => {
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    const { id } = req.params;
-
-    // Get member details
-    const memberResult = await client.query('SELECT * FROM members WHERE id = $1', [id]);
-    if (memberResult.rows.length === 0) {
-      throw new Error('Member not found');
-    }
-    const member = memberResult.rows[0];
-
-    // Update member approval status
-    await client.query(
-      `UPDATE members SET approval_status = 'Approved', approved_by = $1, approved_at = NOW(), updated_at = NOW()
-       WHERE id = $2`,
-      [req.user.name, id]
+    const member = await Member.findByIdAndUpdate(req.params.id,
+      { approvalStatus: 'Approved', approvedBy: req.user.name, approvedAt: new Date() }, { new: true }
     );
-
-    // Check if user account already exists
-    const existingUser = await client.query('SELECT id FROM users WHERE member_id = $1', [id]);
-
-    if (existingUser.rows.length === 0) {
-      // Create user account with email as username and stored password
-      const userId = generateId('U');
-      const hashedPassword = member.password || await bcrypt.hash('member123', 10);
-
-      await client.query(
-        `INSERT INTO users (id, name, username, email, password, role, member_id, active, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())`,
-        [userId, member.name, member.email, member.email, hashedPassword, 'member', id, true]
-      );
+    if (!member) return res.status(404).json({ error: 'Member not found.' });
+    const existing = await User.findOne({ memberId: req.params.id });
+    if (!existing) {
+      const parts = member.name.trim().split(/\s+/);
+      const username = (parts[0][0] + parts[parts.length - 1]).toLowerCase().replace(/[^a-z0-9]/g, '');
+      await User.create({
+        _id: generateId('U'), name: member.name, username, email: member.email,
+        password: await hashPassword('member123'), role: 'member', active: true,
+        memberId: member._id, photo: member.photo || null,
+      });
     }
-
-    await logAudit(client, req.user.id, 'Member approved', 'members', id);
-    await client.query('COMMIT');
-
-    const updated = await pool.query('SELECT * FROM members WHERE id = $1', [id]);
-    res.json(updated.rows[0]);
-  } catch (error) {
-    await client.query('ROLLBACK');
-    console.error('Approve member error:', error);
-    res.status(500).json({ error: error.message });
-  } finally {
-    client.release();
-  }
+    await logAudit(req.user.id, req.user.name, req.user.role, 'Approve', `Approved member: ${member.name}`);
+    res.json(member.toJSON());
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// Reject member
 router.post('/:id/reject', verifyToken, authorizeRoles('admin', 'coordinator', 'director'), async (req, res) => {
   try {
-    const { id } = req.params;
-    const { reason } = req.body;
-
-    await pool.query(
-      `UPDATE members SET approval_status = 'Rejected', rejection_reason = $1, updated_at = NOW()
-       WHERE id = $2`,
-      [reason || '', id]
+    const member = await Member.findByIdAndUpdate(req.params.id,
+      { approvalStatus: 'Rejected', rejectionReason: req.body.reason || null }, { new: true }
     );
-
-    await logAudit(pool, req.user.id, 'Member rejected', 'members', id, { reason });
-
-    const updated = await pool.query('SELECT * FROM members WHERE id = $1', [id]);
-    res.json(updated.rows[0]);
-  } catch (error) {
-    console.error('Reject member error:', error);
-    res.status(500).json({ error: error.message });
-  }
+    await logAudit(req.user.id, req.user.name, req.user.role, 'Reject', `Rejected member: ${member.name}`);
+    res.json(member.toJSON());
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 module.exports = router;

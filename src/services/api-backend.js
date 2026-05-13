@@ -26,20 +26,21 @@ const camelize = (val) => {
 
 // API request wrapper
 const apiRequest = async (method, endpoint, data = null) => {
-  const options = {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${getToken()}`
-    }
-  };
+  const headers = { 'Content-Type': 'application/json' };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
 
-  if (data) {
-    options.body = JSON.stringify(data);
-  }
+  const options = { method, headers };
+  if (data) options.body = JSON.stringify(data);
 
   const response = await fetch(`${API_URL}${endpoint}`, options);
-  const result = await response.json();
+  const text = await response.text();
+  let result;
+  try {
+    result = text ? JSON.parse(text) : {};
+  } catch {
+    result = { error: text || response.statusText };
+  }
 
   if (!response.ok) {
     throw new Error(result.error || `HTTP error! status: ${response.status}`);

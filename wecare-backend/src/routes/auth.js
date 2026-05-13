@@ -1,209 +1,130 @@
 const express = require('express');
-const pool = require('../config/database');
-const { generateId, hashPassword, comparePassword, generateToken, logAudit } = require('../utils/helpers');
+const User = require('../models/User');
+const Member = require('../models/Member');
+const Settings = require('../models/Settings');
+const { generateId, hashPassword, comparePassword, isEmailValid, getPasswordPolicyError, generateToken, logAudit } = require('../utils/helpers');
 const { verifyToken } = require('../middleware/auth');
 
 const router = express.Router();
 
-// Login
 router.post('/login', async (req, res) => {
   try {
     const { username, password } = req.body;
+    const user = await User.findOne({ $or: [{ username }, { email: username }] });
 
-    const result = await pool.query(
-      'SELECT * FROM users WHERE (username = $1 OR email = $1)',
-      [username]
-    );
+    // Return the same error message whether the username or the password is wrong.
+    // Distinct messages ("user not found" vs "wrong password") would let an attacker
+    // enumerate valid usernames via automated probing.
+    if (!user) return res.status(401).json({ error: 'Invalid username or password.' });
+    if (!user.active) return res.status(403).json({ error: 'Your account has been disabled. Contact IT Administrator.' });
 
-    if (result.rows.length === 0) {
-      return res.status(401).json({ error: 'Invalid username or password. Please check your credentials.' });
-    }
+    // comparePassword() hashes the candidate with the salt stored inside user.password
+    // and compares in constant time — bcrypt.compare() never short-circuits on mismatch,
+    // so response timing reveals nothing about where the comparison failed.
+    const match = await comparePassword(password, user.password);
+    if (!match) return res.status(401).json({ error: 'Invalid username or password.' });
 
-    const user = result.rows[0];
-
-    if (!user.active) {
-      return res.status(403).json({ error: 'Your account has been disabled. Please contact IT Administrator.' });
-    }
-
-    const passwordMatch = await comparePassword(password, user.password);
-    if (!passwordMatch) {
-      return res.status(401).json({ error: 'Invalid username or password. Please check your credentials.' });
-    }
-
-    // Check member approval status if role is member
-    if (user.role === 'member' && user.member_id) {
-      const memberResult = await pool.query(
-        'SELECT approval_status FROM members WHERE id = $1',
-        [user.member_id]
-      );
-
-      if (memberResult.rows.length === 0 || memberResult.rows[0].approval_status !== 'Approved') {
-        return res.status(403).json({ error: 'Your account is awaiting approval. Please wait for Coordinator approval before logging in.' });
+    if (user.role === 'member' && user.memberId) {
+      const member = await Member.findById(user.memberId);
+      if (!member || member.approvalStatus !== 'Approved') {
+        return res.status(403).json({ error: 'Your account is awaiting coordinator approval.' });
       }
     }
 
-    // Update last login
-    await pool.query(
-      'UPDATE users SET last_login = NOW() WHERE id = $1',
-      [user.id]
-    );
-
-    const token = generateToken({
-      id: user.id,
-      role: user.role,
-      name: user.name,
-      memberId: user.member_id
-    });
-
-    await logAudit(pool, user.id, 'User login', 'users', user.id, { username });
+    await User.findByIdAndUpdate(user._id, { lastLogin: new Date() });
+    const token = generateToken({ id: user._id, role: user.role, name: user.name, memberId: user.memberId });
+    await logAudit(user._id, user.name, user.role, 'Login', `${user.name} signed in`);
 
     res.json({
       token,
-      user: {
-        id: user.id,
-        name: user.name,
-        role: user.role,
-        email: user.email,
-        memberId: user.member_id,
-        photo: user.photo
-      }
+      user: { id: user._id, name: user.name, role: user.role, email: user.email, memberId: user.memberId, photo: user.photo }
     });
-  } catch (error) {
-    console.error('Login error:', error);
-    res.status(500).json({ error: error.message });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
-// Register
 router.post('/register', async (req, res) => {
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
+    const settings = await Settings.findOne();
+    const strongPasswords = settings?.strongPasswords ?? true;
+    const { name, email, phone, employeeId, department, age, gender, civilStatus, password, photo, dependents = [] } = req.body;
+    if (!name?.trim()) return res.status(400).json({ error: 'Name is required.' });
+    if (!email?.trim() || !isEmailValid(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (!employeeId?.trim()) return res.status(400).json({ error: 'Employee ID is required.' });
+    if (!department?.trim()) return res.status(400).json({ error: 'Department is required.' });
+    if (!phone?.trim()) return res.status(400).json({ error: 'Phone is required.' });
+    if (!password) return res.status(400).json({ error: 'Password is required.' });
+    const passwordError = getPasswordPolicyError(password, strongPasswords);
+    if (passwordError) return res.status(400).json({ error: passwordError });
 
-    const { name, email, phone, employeeId, department, age, gender, civilStatus, password, photo, dependents } = req.body;
+    const username = email.split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, '');
+    const existing = await User.findOne({ $or: [{ username }, { email: email.trim().toLowerCase() }] });
+    if (existing) return res.status(400).json({ error: 'Username or email already registered.' });
 
-    // Check if user/email exists
-    const existingUser = await client.query(
-      'SELECT id FROM users WHERE username = $1 OR email = $2',
-      [email.split('@')[0], email]
-    );
+    const existingMember = await Member.findOne({ employeeId: employeeId.trim() });
+    if (existingMember) return res.status(400).json({ error: 'Employee ID already registered.' });
 
-    if (existingUser.rows.length > 0) {
-      throw new Error('Username or email already exists.');
-    }
-
-    // Hash password
+    // Hash BEFORE persisting. The plain-text password must never touch the database.
+    // hashPassword() calls bcrypt.genSalt(10) internally so each registration
+    // gets its own unique salt — identical passwords hash to different values.
     const hashedPassword = await hashPassword(password);
-
-    // Create user (phone lives on the members table, not users)
-    const userId = generateId('U');
-    await client.query(
-      'INSERT INTO users (id, name, username, email, password, role, photo, active, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())',
-      [userId, name, email.split('@')[0], email, hashedPassword, 'member', photo || null, true]
-    );
-
-    // Create member profile
     const memberId = generateId('M');
-    await client.query(
-      'INSERT INTO members (id, employee_id, name, email, phone, department, age, gender, civil_status, status, photo, approval_status, active, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())',
-      [memberId, employeeId, name, email, phone, department, age, gender, civilStatus || 'Single', 'Permanent', photo || null, 'Pending', true]
-    );
+    const userId = generateId('U');
 
-    // Insert dependents if provided
-    if (Array.isArray(dependents) && dependents.length > 0) {
-      for (const dep of dependents) {
-        const depId = generateId('D');
-        await client.query(
-          'INSERT INTO dependents (id, member_id, name, relationship, age, photo, created_at) VALUES ($1, $2, $3, $4, $5, $6, NOW())',
-          [depId, memberId, dep.name, dep.relationship || null, dep.age || null, dep.photo || null]
-        );
-      }
-    }
-
-    // Link user to member
-    await client.query(
-      'UPDATE users SET member_id = $1 WHERE id = $2',
-      [memberId, userId]
-    );
-
-    await logAudit(client, userId, 'User registration', 'members', memberId, { email, memberId });
-
-    await client.query('COMMIT');
-
-    res.status(201).json({
-      success: true,
-      message: 'Registration successful. Awaiting coordinator approval.'
+    await Member.create({
+      _id: memberId, employeeId: employeeId.trim(), name: name.trim(), email: email.trim().toLowerCase(), phone: phone.trim(), department: department.trim(),
+      age: parseInt(age, 10) || null, gender: gender || 'Female', civilStatus: civilStatus || 'Single',
+      photo: photo || null, status: 'Permanent', active: true,
+      approvalStatus: 'Pending',
+      dependents: dependents.map(d => ({ _id: generateId('D'), name: d.name, relationship: d.relationship, age: parseInt(d.age, 10) || null, photo: d.photo || null })),
     });
-  } catch (error) {
-    await client.query('ROLLBACK');
-    console.error('Registration error:', error);
-    res.status(400).json({ error: error.message });
-  } finally {
-    client.release();
+
+    await User.create({
+      _id: userId, name: name.trim(), username, email: email.trim().toLowerCase(), password: hashedPassword,
+      role: 'member', active: true, memberId, photo: photo || null,
+    });
+
+    await logAudit(userId, name.trim(), 'member', 'Register', `New member registration: ${name.trim()}`);
+    res.status(201).json({ success: true, message: 'Registration submitted. Awaiting coordinator approval.' });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
   }
 });
 
-// Change password
 router.post('/change-password', verifyToken, async (req, res) => {
   try {
+    const settings = await Settings.findOne();
+    const strongPasswords = settings?.strongPasswords ?? true;
     const { currentPassword, newPassword } = req.body;
-    const userId = req.user.id;
+    if (!newPassword) return res.status(400).json({ error: 'New password is required.' });
+    const passwordError = getPasswordPolicyError(newPassword, strongPasswords);
+    if (passwordError) return res.status(400).json({ error: passwordError });
 
-    const result = await pool.query(
-      'SELECT password FROM users WHERE id = $1',
-      [userId]
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    const passwordMatch = await comparePassword(currentPassword, result.rows[0].password);
-    if (!passwordMatch) {
-      return res.status(400).json({ error: 'Current password is incorrect.' });
-    }
-
-    const hashedNewPassword = await hashPassword(newPassword);
-
-    await pool.query(
-      'UPDATE users SET password = $1, updated_at = NOW() WHERE id = $2',
-      [hashedNewPassword, userId]
-    );
-
-    await logAudit(pool, userId, 'Password changed', 'users', userId);
-
+    const user = await User.findById(req.user.id);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    // Re-verify the current password before allowing a change. Without this
+    // check an attacker with a stolen session token could silently take over
+    // the account by replacing the password without knowing the original.
+    const match = await comparePassword(currentPassword, user.password);
+    if (!match) return res.status(400).json({ error: 'Current password is incorrect.' });
+    await User.findByIdAndUpdate(req.user.id, { password: await hashPassword(newPassword) });
+    await logAudit(req.user.id, req.user.name, req.user.role, 'Password Change', `${req.user.name} changed password`);
     res.json({ success: true });
-  } catch (error) {
-    console.error('Change password error:', error);
-    res.status(500).json({ error: error.message });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
-// Update profile photo
 router.post('/update-photo', verifyToken, async (req, res) => {
   try {
     const { photo } = req.body;
-    const userId = req.user.id;
-
-    await pool.query(
-      'UPDATE users SET photo = $1, updated_at = NOW() WHERE id = $2',
-      [photo, userId]
-    );
-
-    // Also update member photo if member
-    if (req.user.memberId) {
-      await pool.query(
-        'UPDATE members SET photo = $1, updated_at = NOW() WHERE id = $2',
-        [photo, req.user.memberId]
-      );
-    }
-
-    await logAudit(pool, userId, 'Profile photo updated', 'users', userId);
-
+    await User.findByIdAndUpdate(req.user.id, { photo });
+    if (req.user.memberId) await Member.findByIdAndUpdate(req.user.memberId, { photo });
+    await logAudit(req.user.id, req.user.name, req.user.role, 'Update', 'Profile photo updated');
     res.json({ photo });
-  } catch (error) {
-    console.error('Update photo error:', error);
-    res.status(500).json({ error: error.message });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 

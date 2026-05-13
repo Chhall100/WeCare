@@ -45,7 +45,7 @@ const addAudit = (action, description) => {
 };
 
 // ─── Seed on first load ───────────────────────────────────────────────────────
-if (!localStorage.getItem('wecare_initialized_v3')) {
+if (!localStorage.getItem('wecare_initialized_v4')) {
   setAll('wecare_members', initialMembers);
   setAll('wecare_consultations', initialConsultations);
   setAll('wecare_loas', initialLOAs);
@@ -54,7 +54,7 @@ if (!localStorage.getItem('wecare_initialized_v3')) {
   setAll('wecare_audit', initialAuditLogs);
   setAll('wecare_notifications', []);
   localStorage.setItem('wecare_settings', JSON.stringify(initialSettings));
-  localStorage.setItem('wecare_initialized_v3', 'true');
+  localStorage.setItem('wecare_initialized_v4', 'true');
 }
 
 // ─── Token helpers ────────────────────────────────────────────────────────────
@@ -107,8 +107,11 @@ export const api = {
   register: async (data) => {
     const {
       name, email, phone, employeeId, department, age, gender,
-      civilStatus, dateHired, username, password, photo, dependents = [],
+      civilStatus, dateHired, password, photo, dependents = [],
     } = data;
+
+    // Auto-generate username from email prefix if not supplied by the form
+    const username = (data.username || email.split('@')[0]).toLowerCase().replace(/[^a-z0-9._-]/g, '');
 
     const users = getAll('wecare_users');
     if (users.find(u => u.username === username)) throw new Error('Username already taken.');

@@ -1,30 +1,15 @@
-const { Pool } = require('pg');
-const dotenv = require('dotenv');
+const mongoose = require('mongoose');
+const dns = require('dns');
 
-dotenv.config();
+dns.setDefaultResultOrder('ipv4first');
+dns.setServers(['8.8.8.8', '8.8.4.4', '1.1.1.1']);
 
-const pool = new Pool({
-  host: process.env.DB_HOST || 'localhost',
-  port: process.env.DB_PORT || 5432,
-  database: process.env.DB_NAME || 'wecare_db',
-  user: process.env.DB_USER || 'postgres',
-  password: process.env.DB_PASSWORD || 'postgres123',
-  max: 20,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 2000,
-  ssl: process.env.DB_HOST?.includes('supabase') ? { rejectUnauthorized: false } : false
-});
+const connectDB = async () => {
+  const conn = await mongoose.connect(process.env.MONGODB_URI, {
+    serverSelectionTimeoutMS: 15000,
+    family: 4,
+  });
+  console.log(`✓ MongoDB connected: ${conn.connection.host}`);
+};
 
-pool.on('error', (err) => {
-  console.error('Unexpected error on idle client', err);
-  if (err.code === 'ECONNREFUSED') {
-    console.error('ERROR: PostgreSQL server is not running or not accessible at localhost:5432');
-  } else if (err.code === '3D000') {
-    console.error('ERROR: Database "wecare_db" does not exist. Run: npm run setup');
-  } else if (err.code === '28P01') {
-    console.error('ERROR: Invalid database credentials. Check .env file.');
-  }
-  process.exit(-1);
-});
-
-module.exports = pool;
+module.exports = connectDB;

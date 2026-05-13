@@ -5,22 +5,36 @@ import TopBar from '../components/TopBar.jsx';
 const AdminAuditLogsView = ({ auditLogs, onMenuToggle }) => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All');
+  const [roleFilter, setRoleFilter] = useState('All');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 50;
 
+  const actionOptions = useMemo(() => ['All', ...Array.from(new Set(auditLogs.map(l => l.action).filter(Boolean)))] , [auditLogs]);
+  const roleOptions = useMemo(() => ['All', ...Array.from(new Set(auditLogs.map(l => l.role).filter(Boolean)))] , [auditLogs]);
+
   const filtered = useMemo(() => {
-    let list = auditLogs;
+    let list = [...auditLogs];
     if (filter !== 'All') list = list.filter(l => l.action === filter);
-    if (dateFrom) list = list.filter(l => l.timestamp >= dateFrom);
-    if (dateTo) list = list.filter(l => l.timestamp <= dateTo + 'T23:59:59');
+    if (roleFilter !== 'All') list = list.filter(l => l.role === roleFilter);
+    const from = dateFrom ? new Date(dateFrom) : null;
+    const to = dateTo ? new Date(dateTo) : null;
+    if (to) to.setHours(23, 59, 59, 999);
+    if (from) list = list.filter(l => new Date(l.timestamp) >= from);
+    if (to) list = list.filter(l => new Date(l.timestamp) <= to);
     if (search) {
       const q = search.toLowerCase();
-      list = list.filter(l => l.user.toLowerCase().includes(q) || l.description.toLowerCase().includes(q));
+      list = list.filter(l =>
+        l.user.toLowerCase().includes(q)
+        || (l.role || '').toLowerCase().includes(q)
+        || (l.action || '').toLowerCase().includes(q)
+        || (l.description || '').toLowerCase().includes(q)
+        || (l.ip || '').toLowerCase().includes(q)
+      );
     }
-    return list;
-  }, [auditLogs, search, filter, dateFrom, dateTo]);
+    return list.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+  }, [auditLogs, search, filter, roleFilter, dateFrom, dateTo]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -59,7 +73,10 @@ const AdminAuditLogsView = ({ auditLogs, onMenuToggle }) => {
           <input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }} placeholder="Search logs..." className="w-full md:w-56 pl-10 pr-3 py-1.5 md:py-2 border border-gray-200 rounded-xl text-xs md:text-sm focus:outline-none focus:border-emerald-600" />
         </div>
         <select value={filter} onChange={e => { setFilter(e.target.value); resetPage(); }} className="px-2 md:px-3 py-1.5 md:py-2 border border-gray-200 rounded-xl text-xs md:text-sm bg-white focus:outline-none focus:border-emerald-600 w-full md:w-auto">
-          <option>All</option><option>Login</option><option>Create</option><option>Update</option><option>Delete</option><option>Approve</option><option>Reject</option>
+          {actionOptions.map(action => <option key={action}>{action}</option>)}
+        </select>
+        <select value={roleFilter} onChange={e => { setRoleFilter(e.target.value); resetPage(); }} className="px-2 md:px-3 py-1.5 md:py-2 border border-gray-200 rounded-xl text-xs md:text-sm bg-white focus:outline-none focus:border-emerald-600 w-full md:w-auto">
+          {roleOptions.map(role => <option key={role}>{role}</option>)}
         </select>
       </TopBar>
 
@@ -83,7 +100,7 @@ const AdminAuditLogsView = ({ auditLogs, onMenuToggle }) => {
               <tbody className="divide-y divide-gray-100">
                 {paginated.map(l => (
                   <tr key={l.id} className="hover:bg-gray-50">
-                    <td className="px-2 md:px-6 py-2 md:py-3 text-[9px] md:text-xs font-mono text-gray-600 whitespace-nowrap">{new Date(l.timestamp).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                    <td className="px-2 md:px-6 py-2 md:py-3 text-[9px] md:text-xs font-mono text-gray-600 whitespace-nowrap">{new Date(l.timestamp).toLocaleString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
                     <td className="px-2 md:px-6 py-2 md:py-3 text-xs md:text-sm">
                       <div className="font-medium text-gray-900 truncate">{l.user}</div>
                       <div className="text-[8px] md:text-xs text-gray-500 capitalize">{l.role}</div>

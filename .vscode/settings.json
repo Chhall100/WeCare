@@ -1,0 +1,8 @@
+{
+    "chat.tools.terminal.autoApprove": {
+        "/^cd 'c:\\\\Users\\\\princ\\\\downloads\\\\Final-Project-WeCare\\\\wecare-backend'; powershell -NoProfile -Command \"Get-Process -Id 22312,4752 -ErrorAction SilentlyContinue \\| Select-Object Id,ProcessName \\| Format-Table -AutoSize\"$/": {
+            "approve": true,
+            "matchCommandLine": true
+        }
+    }
+}
